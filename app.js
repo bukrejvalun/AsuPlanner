@@ -1,0 +1,205 @@
+const ICS_URL = "https://asu.ru/timetable/students/16/2129441653?file=2129441653.ics";
+const $ = id => document.getElementById(id);
+const state = { events: [], selectedDate: dateKey(new Date()), tasks: load("asu-tasks", []), subjects: load("asu-subjects", []), known: load("asu-known", []), skipped: load("asu-skipped", {}) };
+
+function load(key, fallback){ try{return JSON.parse(localStorage.getItem(key)) ?? fallback}catch{return fallback} }
+function save(){ localStorage.setItem("asu-tasks",JSON.stringify(state.tasks)); localStorage.setItem("asu-subjects",JSON.stringify(state.subjects)); localStorage.setItem("asu-known",JSON.stringify(state.known)); localStorage.setItem("asu-skipped",JSON.stringify(state.skipped)); }
+function dateKey(d){return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,"0")}-${String(d.getDate()).padStart(2,"0")}`}
+function parseICSDate(value, params=""){
+  const m=value.match(/^(\d{4})(\d{2})(\d{2})(?:T(\d{2})(\d{2})(\d{2})?(Z)?)?/);
+  if(!m)return null;
+  const [_,y,mo,d,h="0",mi="0",s="0",z]=m;
+  if(z)return new Date(Date.UTC(+y,+mo-1,+d,+h,+mi,+s));
+  // Local campus times are interpreted in the device's local timezone.
+  return new Date(+y,+mo-1,+d,+h,+mi,+s);
+}
+function unescapeICS(s){return (s||"").replace(/\\n/gi,"\n").replace(/\\,/g,",").replace(/\\;/g,";").replace(/\\\\/g,"\\").trim()}
+function parseICS(raw){
+  const lines=raw.replace(/\r\n/g,"\n").replace(/\r/g,"\n").split("\n");
+  const unfolded=[];
+  for(const line of lines){if(/^[ \t]/.test(line)&&unfolded.length)unfolded[unfolded.length-1]+=line.slice(1);else unfolded.push(line)}
+  const out=[];let event=null;
+  for(const line of unfolded){
+    if(line==="BEGIN:VEVENT"){event={};continue}
+    if(line==="END:VEVENT"){if(event?.start)out.push(event);event=null;continue}
+    if(!event)continue;
+    const i=line.indexOf(":");if(i<0)continue;
+    const left=line.slice(0,i),value=unescapeICS(line.slice(i+1)),key=left.split(";")[0].toUpperCase();
+    if(key==="DTSTART")event.start=parseICSDate(line.slice(i+1),left);
+    if(key==="DTEND")event.end=parseICSDate(line.slice(i+1),left);
+    if(key==="SUMMARY")event.title=value;
+    if(key==="LOCATION")event.place=value;
+    if(key==="DESCRIPTION")event.description=value;
+  }
+  return out.sort((a,b)=>a.start-b.start);
+}
+function time(d){return d?new Intl.DateTimeFormat("ru-RU",{hour:"2-digit",minute:"2-digit"}).format(d):""}
+function teacherFrom(description){
+  if(!description)return "";
+  const rows=description.split("\n");
+  const row=rows.find(x=>/преподаватель|препод|teacher/i.test(x));
+  return row?row.replace(/.*?(?:преподаватель|препод|teacher)\s*[:\-]?\s*/i,"").trim():description.trim();
+}
+function dayLabel(d){return new Intl.DateTimeFormat("ru-RU",{weekday:"short"}).format(d).replace(".","")}
+function fullDate(d){return new Intl.DateTimeFormat("ru-RU",{day:"numeric",month:"long",weekday:"long"}).format(d)}
+function renderDateStrip(){
+  const root=$("date-strip");root.innerHTML="";
+  const today=new Date();today.setHours(0,0,0,0);
+  for(let i=0;i<7;i++){
+    const d=new Date(today);d.setDate(today.getDate()+i);
+    const b=document.createElement("button");b.className="date-chip"+(dateKey(d)===state.selectedDate?" selected":"");
+    b.innerHTML=`<span>${i===0?"сегодня":dayLabel(d)}</span><strong>${d.getDate()}</strong>`;
+    b.addEventListener("click",()=>{state.selectedDate=dateKey(d);renderSchedule()});root.append(b);
+  }
+}
+function weekBounds(date=new Date()){
+  const start=new Date(date);start.setHours(0,0,0,0);const day=(start.getDay()+6)%7;start.setDate(start.getDate()-day);
+  const end=new Date(start);end.setDate(start.getDate()+7);return {start,end};
+}
+function normalizeDiscipline(title){
+  return (title||"").toLocaleLowerCase("ru-RU")
+    .replace(/\b(лекция|лек\.?|лабораторная работа|лабораторное занятие|лабораторная|лабораторное|лаба|лаб\.?|практическое занятие|практика)\b/gi," ")
+    .replace(/[()\[\]–—-]/g," ").replace(/\s+/g," ").trim();
+}
+function displayDiscipline(title){return (title||"").replace(/\s+/g," ").trim()}
+function collectWeekDisciplines(){
+  const {start,end}=weekBounds();const seen=new Map();
+  state.events.filter(e=>e.start>=start&&e.start<end).forEach(e=>{
+    const title=displayDiscipline(e.title);const key=normalizeDiscipline(title);if(key&&!seen.has(key))seen.set(key,title);
+  });
+  const old=new Map(state.known.map(x=>[x.key,x]));
+  for(const [key,title] of seen){if(!old.has(key))state.known.push({key,title});}
+  // Список хранит только дисциплины, встречавшиеся в расписании текущей недели.
+  state.known=state.known.filter(x=>seen.has(x.key));
+  save();renderDisciplineSelectors();renderKnown();
+}
+function renderDisciplineSelectors(){
+  const options=state.known.slice().sort((a,b)=>a.title.localeCompare(b.title,"ru"));
+  const task=$("task-subject"),session=$("subject-title");
+  const taskValue=task.value,sessionValue=session.value;
+  task.innerHTML='<option value="">Без дисциплины</option>';
+  session.innerHTML='<option value="">Выбери дисциплину</option>';
+  options.forEach(item=>{const a=document.createElement("option");a.value=item.key;a.textContent=item.title;task.append(a);const b=document.createElement("option");b.value=item.key;b.textContent=item.title;session.append(b)});
+  task.value=options.some(x=>x.key===taskValue)?taskValue:"";session.value=options.some(x=>x.key===sessionValue)?sessionValue:"";
+}
+function renderKnown(){
+  const root=$("known-disciplines");if(!root)return;root.innerHTML="";$("known-counter").textContent=state.known.length;
+  if(!state.known.length){root.innerHTML='<div class="empty-state">Список пока пуст. Обнови расписание — дисциплины текущей недели появятся здесь.</div>';return}
+  state.known.slice().sort((a,b)=>a.title.localeCompare(b.title,"ru")).forEach(item=>{
+    const row=document.createElement("label");row.className="known-row";
+    const name=document.createElement("span");name.textContent=item.title;
+    const check=document.createElement("input");check.type="checkbox";check.checked=!!state.skipped[item.key];check.addEventListener("change",()=>{state.skipped[item.key]=check.checked;save();renderSchedule()});
+    const caption=document.createElement("small");caption.textContent="Не посещаю";
+    const wrap=document.createElement("span");wrap.className="known-toggle";wrap.append(caption,check);row.append(name,wrap);root.append(row);
+  });
+}
+function refreshKnownList(){state.known=[];state.skipped={};collectWeekDisciplines();renderSchedule();}
+function renderSchedule(){
+  renderDateStrip();
+  const d=new Date(state.selectedDate+"T00:00:00");
+  $("schedule-date-label").textContent=fullDate(d);
+  const root=$("lessons");root.innerHTML="";
+  const dayEvents=state.events.filter(e=>dateKey(e.start)===state.selectedDate && (!e.end||e.end>new Date())).sort((a,b)=>a.start-b.start);
+  $("schedule-status").textContent=state.events.length?"Показываем актуальные занятия":"Расписание пока не загружено";
+  if(!dayEvents.length){root.innerHTML='<div class="empty-state">На этот день занятий нет 🎉</div>';return}
+  dayEvents.forEach(e=>{
+    const card=document.createElement("article");const skipped=!!state.skipped[normalizeDiscipline(e.title)];
+    card.className="lesson-card"+(e.start<=new Date()&&(!e.end||e.end>new Date())?" current":"")+(skipped?" skipped":"");
+    const teacher=teacherFrom(e.description);
+    const meta=[e.place,teacher].filter(Boolean).join(" · ");
+    card.innerHTML=`<div class="lesson-time">${time(e.start)}<small>${time(e.end)||"—"}</small></div><div><div class="lesson-title"></div><div class="lesson-meta"></div></div>`;
+    card.querySelector(".lesson-title").textContent=e.title||"Без названия";
+    card.querySelector(".lesson-meta").textContent=meta||"Кабинет и преподаватель не указаны";
+    root.append(card);
+  });
+}
+async function refreshSchedule(){
+  $("schedule-status").textContent="Обновляем расписание…";
+  try{
+    const response=await fetch(ICS_URL,{cache:"no-store"});
+    if(!response.ok)throw new Error("HTTP "+response.status);
+    const raw=await response.text();
+    if(!raw.includes("BEGIN:VCALENDAR"))throw new Error("Ответ не похож на ICS-файл");
+    state.events=parseICS(raw);
+    collectWeekDisciplines();
+    renderSchedule();
+  }catch(err){
+    $("schedule-status").textContent="Не удалось загрузить расписание автоматически. Возможно, источник запрещает запросы с сайта — загрузи ICS-файл вручную.";
+    if(!state.events.length)$("lessons").innerHTML='<div class="empty-state">Нажми «Загрузить .ics» и выбери файл расписания, скачанный с сайта АГУ.</div>';
+  }
+}
+function renderTasks(){
+  const root=$("tasks-list");root.innerHTML="";
+  const sorted=[...state.tasks].sort((a,b)=>{
+    if(a.done!==b.done)return a.done?1:-1;
+    if(a.deadline&&b.deadline)return new Date(a.deadline)-new Date(b.deadline);
+    if(a.deadline)return -1;if(b.deadline)return 1;return b.created-a.created;
+  });
+  $("task-counter").textContent=state.tasks.filter(t=>!t.done).length;
+  if(!sorted.length){root.innerHTML='<div class="empty-state">Пока задач нет. Самое время выдохнуть.</div>';return}
+  sorted.forEach(task=>{
+    const card=document.createElement("article");card.className="task-card"+(task.done?" completed":"");
+    const check=document.createElement("input");check.type="checkbox";check.className="task-check";check.checked=task.done;check.addEventListener("change",()=>{task.done=check.checked;save();renderTasks()});
+    const content=document.createElement("div");content.className="task-content";
+    const name=document.createElement("div");name.className="task-name";name.textContent=task.title;content.append(name);
+    if(task.subjectKey){const sub=state.known.find(x=>x.key===task.subjectKey);if(sub){const label=document.createElement("div");label.className="task-detail";label.textContent=sub.title;content.append(label)}}
+    if(task.deadline){const detail=document.createElement("div");detail.className="task-detail deadline";detail.textContent="До "+new Intl.DateTimeFormat("ru-RU",{day:"numeric",month:"short",hour:"2-digit",minute:"2-digit"}).format(new Date(task.deadline));content.append(detail)}
+    else{const detail=document.createElement("div");detail.className="task-detail";detail.textContent="Без срока";content.append(detail)}
+    const del=document.createElement("button");del.className="delete-btn";del.textContent="×";del.setAttribute("aria-label","Удалить");del.addEventListener("click",()=>{state.tasks=state.tasks.filter(t=>t.id!==task.id);save();renderTasks()});
+    card.append(check,content,del);root.append(card);
+  });
+}
+function renderSubjects(){
+  const root=$("subjects-list");root.innerHTML="";$("subject-counter").textContent=state.subjects.length;
+  if(!state.subjects.length){root.innerHTML='<div class="empty-state">Добавь дисциплины, чтобы собрать план подготовки к сессии.</div>';return}
+  state.subjects.forEach(subject=>{
+    const card=document.createElement("article");card.className="subject-card";
+    const content=document.createElement("div");content.className="subject-content";
+    const tag=document.createElement("span");tag.className="tag"+(subject.type==="Экзамен"?" exam":"")+(subject.status==="Сдано"?" done":"");tag.textContent=subject.type+" · "+subject.status;
+    const name=document.createElement("div");name.className="subject-name";name.textContent=subject.title;
+    const req=document.createElement("div");req.className="subject-detail";req.textContent=subject.requirements||"Требования не указаны";
+    content.append(tag,name,req);
+    const del=document.createElement("button");del.className="delete-btn";del.textContent="×";del.setAttribute("aria-label","Удалить");del.addEventListener("click",()=>{state.subjects=state.subjects.filter(s=>s.id!==subject.id);save();renderSubjects()});
+    card.append(content,del);root.append(card);
+  });
+}
+function showPage(name){
+  document.querySelectorAll(".page").forEach(p=>p.classList.toggle("active",p.id===name+"-page"));
+  document.querySelectorAll(".nav-item").forEach(b=>b.classList.toggle("active",b.dataset.page===name));
+  $("page-title").textContent={schedule:"Расписание",tasks:"Задания",session:"Сессия",settings:"Настройки"}[name];
+  $("refresh-btn").classList.toggle("hidden",name!=="schedule");
+}
+document.querySelectorAll(".nav-item").forEach(b=>b.addEventListener("click",()=>showPage(b.dataset.page)));
+$("refresh-btn").addEventListener("click",refreshSchedule);
+$("task-has-deadline").addEventListener("change",e=>$("deadline-wrap").classList.toggle("hidden",!e.target.checked));
+$("task-form").addEventListener("submit",e=>{
+  e.preventDefault();const title=$("task-title").value.trim();if(!title)return;
+  const deadline=$("task-has-deadline").checked?$("task-deadline").value:"";
+  if($("task-has-deadline").checked&&!deadline){$("task-deadline").focus();return}
+  state.tasks.push({id:crypto.randomUUID(),title,deadline,subjectKey:$("task-subject").value,done:false,created:Date.now()});save();e.target.reset();$("deadline-wrap").classList.add("hidden");renderTasks();
+});
+$("subject-form").addEventListener("submit",e=>{
+  e.preventDefault();const selected=state.known.find(x=>x.key===$("subject-title").value);if(!selected)return;state.subjects.push({id:crypto.randomUUID(),title:selected.title,subjectKey:selected.key,type:$("subject-type").value,status:$("subject-status").value,requirements:$("subject-requirements").value.trim()});save();e.target.reset();renderSubjects();
+});
+$("import-ics-btn").addEventListener("click",()=>$("ics-file").click());
+$("ics-file").addEventListener("change",async e=>{
+  const file=e.target.files[0];if(!file)return;
+  try{state.events=parseICS(await file.text());collectWeekDisciplines();renderSchedule();$("schedule-status").textContent="Расписание загружено из файла: "+file.name}
+  catch{$("schedule-status").textContent="Не удалось прочитать этот ICS-файл"}
+});
+$("settings-btn").addEventListener("click",()=>{renderKnown();showPage("settings")});
+$("clear-known-btn").addEventListener("click",()=>{if(confirm("Очистить список дисциплин и заново собрать его по расписанию текущей недели?"))refreshKnownList()});
+$("export-data").addEventListener("click",()=>{
+  const backup={version:1,createdAt:new Date().toISOString(),tasks:state.tasks,subjects:state.subjects,known:state.known,skipped:state.skipped};
+  const blob=new Blob([JSON.stringify(backup,null,2)],{type:"application/json"});const url=URL.createObjectURL(blob);const a=document.createElement("a");a.href=url;a.download="asu-planner-backup.json";a.click();URL.revokeObjectURL(url);
+});
+$("import-data").addEventListener("click",()=>$("backup-file").click());
+$("backup-file").addEventListener("change",async e=>{
+  const file=e.target.files[0];if(!file)return;
+  try{const data=JSON.parse(await file.text());if(!Array.isArray(data.tasks)||!Array.isArray(data.subjects)||!Array.isArray(data.known))throw new Error("bad backup");
+    state.tasks=data.tasks;state.subjects=data.subjects;state.known=data.known;state.skipped=data.skipped||{};save();renderTasks();renderSubjects();renderKnown();renderDisciplineSelectors();alert("Резервная копия восстановлена.");
+  }catch{alert("Не удалось прочитать резервную копию.")}e.target.value="";
+});
+renderTasks();renderSubjects();renderDisciplineSelectors();renderKnown();renderSchedule();refreshSchedule();
+
+if ("serviceWorker" in navigator && location.protocol.startsWith("http")) navigator.serviceWorker.register("./sw.js").catch(()=>{});
