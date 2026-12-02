@@ -1,9 +1,82 @@
 const ICS_URL = "https://asu.ru/timetable/students/16/2129441653?file=2129441653.ics";
 const $ = id => document.getElementById(id);
 const state = { events: [], selectedDate: dateKey(new Date()), tasks: load("asu-tasks", []), subjects: load("asu-subjects", []), known: load("asu-known", []), skipped: load("asu-skipped", {}) };
+let supabaseClient = null;
+let currentUser = null;
+let cloudSaveTimer = null;
+let cloudBusy = false;
 
 function load(key, fallback){ try{return JSON.parse(localStorage.getItem(key)) ?? fallback}catch{return fallback} }
-function save(){ localStorage.setItem("asu-tasks",JSON.stringify(state.tasks)); localStorage.setItem("asu-subjects",JSON.stringify(state.subjects)); localStorage.setItem("asu-known",JSON.stringify(state.known)); localStorage.setItem("asu-skipped",JSON.stringify(state.skipped)); }
+function save(){
+  localStorage.setItem("asu-tasks",JSON.stringify(state.tasks));
+  localStorage.setItem("asu-subjects",JSON.stringify(state.subjects));
+  localStorage.setItem("asu-known",JSON.stringify(state.known));
+  localStorage.setItem("asu-skipped",JSON.stringify(state.skipped));
+  scheduleCloudSave();
+}
+function localData(){return {tasks:state.tasks,subjects:state.subjects,known:state.known,skipped:state.skipped};}
+function applyData(data){
+  state.tasks=Array.isArray(data?.tasks)?data.tasks:[];
+  state.subjects=Array.isArray(data?.subjects)?data.subjects:[];
+  state.known=Array.isArray(data?.known)?data.known:[];
+  state.skipped=data?.skipped&&typeof data.skipped==="object"?data.skipped:{};
+  localStorage.setItem("asu-tasks",JSON.stringify(state.tasks));
+  localStorage.setItem("asu-subjects",JSON.stringify(state.subjects));
+  localStorage.setItem("asu-known",JSON.stringify(state.known));
+  localStorage.setItem("asu-skipped",JSON.stringify(state.skipped));
+  renderTasks();renderSubjects();renderDisciplineSelectors();renderKnown();
+}
+function scheduleCloudSave(){
+  if(!currentUser||!supabaseClient||cloudBusy)return;
+  clearTimeout(cloudSaveTimer);
+  cloudSaveTimer=setTimeout(saveToCloud,700);
+}
+async function saveToCloud(){
+  if(!currentUser||!supabaseClient)return;
+  const {error}=await supabaseClient.from("planner_data").upsert({user_id:currentUser.id,data:localData(),updated_at:new Date().toISOString()},{onConflict:"user_id"});
+  if(error){setCloudStatus("Ошибка облачной синхронизации: "+error.message);return false;}
+  setCloudStatus("Синхронизировано · "+new Intl.DateTimeFormat("ru-RU",{hour:"2-digit",minute:"2-digit"}).format(new Date()));
+  return true;
+}
+function mergeById(localItems,cloudItems){
+  const map=new Map();
+  [...(cloudItems||[]),...(localItems||[])].forEach(item=>{if(item?.id)map.set(item.id,item)});
+  return [...map.values()];
+}
+async function loadCloudData(){
+  if(!currentUser||!supabaseClient)return;
+  setCloudStatus("Загружаем данные из облака…");
+  const {data,error}=await supabaseClient.from("planner_data").select("data").eq("user_id",currentUser.id).maybeSingle();
+  if(error){setCloudStatus("Не удалось прочитать облако: "+error.message);return;}
+  if(!data){setCloudStatus("Переносим локальные данные в облако…");if(await saveToCloud())localStorage.setItem("asu-cloud-migrated-"+currentUser.id,"1");return;}
+  const cloud=data.data||{};const local=localData();
+  const migrationKey="asu-cloud-migrated-"+currentUser.id;
+  let merged=cloud;
+  if(!localStorage.getItem(migrationKey)){
+    merged={tasks:mergeById(local.tasks,cloud.tasks),subjects:mergeById(local.subjects,cloud.subjects),known:[...(cloud.known||[])],skipped:{...(cloud.skipped||{}),...(local.skipped||{})}};
+    const knownMap=new Map(merged.known.map(x=>[x.key,x]));
+    (local.known||[]).forEach(x=>{if(!knownMap.has(x.key))knownMap.set(x.key,x)});
+    merged.known=[...knownMap.values()];
+  }
+  cloudBusy=true;applyData(merged);cloudBusy=false;
+  if(await saveToCloud())localStorage.setItem(migrationKey,"1");
+}
+function setCloudStatus(message){const el=$("cloud-status");if(el)el.textContent=message;}
+async function initCloud(){
+  const url=window.SUPABASE_URL;const key=window.SUPABASE_ANON_KEY;
+  if(!window.supabase?.createClient||!url||!key||key.includes("ВСТАВЬТЕ_СЮДА")){setCloudStatus("Нужно указать Supabase publishable/anon key в config.js");return;}
+  supabaseClient=window.supabase.createClient(url,key);
+  const {data:{session}}=await supabaseClient.auth.getSession();
+  if(session)await handleSignedIn(session.user);
+  supabaseClient.auth.onAuthStateChange((_event,session)=>{
+    if(session)setTimeout(()=>handleSignedIn(session.user),0);
+    else{currentUser=null;setCloudStatus("Вы вышли. Данные останутся на этом устройстве.");$("auth-form").classList.remove("hidden");$("logout-btn").classList.add("hidden");}
+  });
+}
+async function handleSignedIn(user){
+  currentUser=user;$("auth-form").classList.add("hidden");$("logout-btn").classList.remove("hidden");
+  setCloudStatus("Вход выполнен: "+user.email);await loadCloudData();
+}
 function dateKey(d){return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,"0")}-${String(d.getDate()).padStart(2,"0")}`}
 function parseICSDate(value, params=""){
   const m=value.match(/^(\d{4})(\d{2})(\d{2})(?:T(\d{2})(\d{2})(\d{2})?(Z)?)?/);
@@ -70,7 +143,7 @@ function collectWeekDisciplines(){
   const old=new Map(state.known.map(x=>[x.key,x]));
   for(const [key,title] of seen){if(!old.has(key))state.known.push({key,title});}
   // Список хранит только дисциплины, встречавшиеся в расписании текущей недели.
-  state.known=state.known.filter(x=>seen.has(x.key));
+  state.known=state.known.filter(x=>seen.has(x.key)||x.manual===true);
   save();renderDisciplineSelectors();renderKnown();
 }
 function renderDisciplineSelectors(){
@@ -189,6 +262,12 @@ $("ics-file").addEventListener("change",async e=>{
 });
 $("settings-btn").addEventListener("click",()=>{renderKnown();showPage("settings")});
 $("clear-known-btn").addEventListener("click",()=>{if(confirm("Очистить список дисциплин и заново собрать его по расписанию текущей недели?"))refreshKnownList()});
+$("manual-discipline-form").addEventListener("submit",e=>{
+  e.preventDefault();const title=displayDiscipline($("manual-discipline-name").value);const key=normalizeDiscipline(title);if(!key)return;
+  const existing=state.known.find(x=>x.key===key);
+  if(existing){alert("Такая дисциплина уже есть в списке.");return;}
+  state.known.push({key,title,manual:true});save();$("manual-discipline-name").value="";renderDisciplineSelectors();renderKnown();
+});
 $("export-data").addEventListener("click",()=>{
   const backup={version:1,createdAt:new Date().toISOString(),tasks:state.tasks,subjects:state.subjects,known:state.known,skipped:state.skipped};
   const blob=new Blob([JSON.stringify(backup,null,2)],{type:"application/json"});const url=URL.createObjectURL(blob);const a=document.createElement("a");a.href=url;a.download="asu-planner-backup.json";a.click();URL.revokeObjectURL(url);
@@ -200,6 +279,22 @@ $("backup-file").addEventListener("change",async e=>{
     state.tasks=data.tasks;state.subjects=data.subjects;state.known=data.known;state.skipped=data.skipped||{};save();renderTasks();renderSubjects();renderKnown();renderDisciplineSelectors();alert("Резервная копия восстановлена.");
   }catch{alert("Не удалось прочитать резервную копию.")}e.target.value="";
 });
+$("auth-form").addEventListener("submit",async e=>{
+  e.preventDefault();if(!supabaseClient){alert("Сначала укажи publishable/anon key в config.js и опубликуй проект заново.");return;}
+  const email=$("auth-email").value.trim();const password=$("auth-password").value;
+  setCloudStatus("Выполняем вход…");const {data,error}=await supabaseClient.auth.signInWithPassword({email,password});
+  if(error){setCloudStatus("Ошибка входа: "+error.message);return;}await handleSignedIn(data.user);
+});
+$("signup-btn").addEventListener("click",async()=>{
+  if(!supabaseClient){alert("Сначала укажи publishable/anon key в config.js и опубликуй проект заново.");return;}
+  const email=$("auth-email").value.trim();const password=$("auth-password").value;
+  if(!email||password.length<6){alert("Укажи почту и пароль минимум из 6 символов.");return;}
+  setCloudStatus("Создаём аккаунт…");const {data,error}=await supabaseClient.auth.signUp({email,password});
+  if(error){setCloudStatus("Ошибка регистрации: "+error.message);return;}
+  if(data.session)await handleSignedIn(data.user);else setCloudStatus("Аккаунт создан. Проверь почту и подтверди регистрацию, затем войди.");
+});
+$("logout-btn").addEventListener("click",async()=>{if(supabaseClient)await supabaseClient.auth.signOut();});
 renderTasks();renderSubjects();renderDisciplineSelectors();renderKnown();renderSchedule();refreshSchedule();
+initCloud();
 
 if ("serviceWorker" in navigator && location.protocol.startsWith("http")) navigator.serviceWorker.register("./sw.js").catch(()=>{});

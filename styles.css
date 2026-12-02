@@ -22,3 +22,12 @@ button,input,select,textarea{font:inherit}.app-shell{width:min(100%,560px);min-h
 .backup-panel p,.storage-note{font-size:11px;line-height:1.55;color:var(--muted);margin:0}
 .backup-actions{display:grid;gap:8px}
 .storage-note{padding:12px 3px 20px}
+.manual-discipline-form{display:grid;grid-template-columns:1fr auto;gap:8px;margin:10px 0 12px}
+.manual-discipline-form input,.auth-form input{width:100%;min-width:0;border:1px solid var(--line);border-radius:12px;background:#12161d;color:var(--text);padding:12px;font-size:13px;outline:none}
+.manual-discipline-form input:focus,.auth-form input:focus{border-color:#7899cc}
+.manual-discipline-form .primary-btn{white-space:nowrap}
+.cloud-panel{margin-bottom:16px}
+.cloud-status{font-size:12px;color:var(--green);line-height:1.5;overflow-wrap:anywhere}
+.auth-form{display:grid;gap:11px}
+.auth-form label{display:grid;gap:7px;font-size:11px;font-weight:700;color:#c5ccd7}
+.auth-actions{display:grid;grid-template-columns:1fr 1fr;gap:8px}

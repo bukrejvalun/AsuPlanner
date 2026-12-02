@@ -37,11 +37,6 @@
       </section>
 
       <section class="page" id="tasks-page">
-        <div class="intro-card">
-          <div class="eyebrow">НЕ УПУСТИ ВАЖНОЕ</div>
-          <h2>Все дела под контролем.</h2>
-          <p>Срочные задачи автоматически поднимаются выше обычных.</p>
-        </div>
         <form id="task-form" class="panel form-panel">
           <label>Новая задача<input id="task-title" maxlength="100" placeholder="Например, сдать лабораторную" required></label>
           <label>Дисциплина<select id="task-subject"><option value="">Без дисциплины</option></select></label>
@@ -54,11 +49,6 @@
       </section>
 
       <section class="page" id="session-page">
-        <div class="intro-card session-intro">
-          <div class="eyebrow">ПОДГОТОВКА К СЕССИИ</div>
-          <h2>Ни одной неожиданности.</h2>
-          <p>Добавляй дисциплины, тип аттестации и требования для допуска или сдачи.</p>
-        </div>
         <form id="subject-form" class="panel form-panel">
           <label>Дисциплина<select id="subject-title" required><option value="">Выбери дисциплину</option></select></label>
           <div class="form-grid">
@@ -73,10 +63,24 @@
       </section>
 
       <section class="page" id="settings-page">
-        <div class="intro-card"><div class="eyebrow">ПЕРСОНАЛИЗАЦИЯ</div><h2>Настройки</h2><p>Дисциплины собираются автоматически из расписания за текущую неделю. Отметь те, на которые больше не нужно ходить.</p></div>
         <div class="section-heading compact"><div><span class="eyebrow">АВТОМАТИЧЕСКИЙ СПИСОК</span><h2>Дисциплины недели</h2></div><span class="counter" id="known-counter">0</span></div>
         <div id="known-disciplines" class="known-list"></div>
+        <form id="manual-discipline-form" class="manual-discipline-form">
+          <input id="manual-discipline-name" maxlength="100" placeholder="Своя дисциплина" aria-label="Название дисциплины" required>
+          <button class="primary-btn" type="submit">＋ Добавить</button>
+        </form>
         <button class="secondary-btn" id="clear-known-btn">Очистить список и собрать заново</button>
+        <div class="section-heading compact"><div><span class="eyebrow">ОБЛАЧНАЯ СИНХРОНИЗАЦИЯ</span><h2>Аккаунт</h2></div></div>
+        <div class="panel cloud-panel">
+          <div id="cloud-status" class="cloud-status">Облачное хранилище не настроено</div>
+          <form id="auth-form" class="auth-form">
+            <label>Электронная почта<input id="auth-email" type="email" autocomplete="email" placeholder="name@example.com" required></label>
+            <label>Пароль<input id="auth-password" type="password" autocomplete="current-password" minlength="6" placeholder="Минимум 6 символов" required></label>
+            <div class="auth-actions"><button class="primary-btn" id="login-btn" type="submit">Войти</button><button class="secondary-btn" id="signup-btn" type="button">Регистрация</button></div>
+          </form>
+          <button class="secondary-btn hidden" id="logout-btn" type="button">Выйти из аккаунта</button>
+          <p class="storage-note">После входа задания, дисциплины и настройки будут синхронизироваться между устройствами. Расписание загружается отдельно из источника АГУ.</p>
+        </div>
         <div class="section-heading compact"><div><span class="eyebrow">РЕЗЕРВНАЯ КОПИЯ</span><h2>Данные приложения</h2></div></div>
         <div class="panel backup-panel"><p>Сохрани резервную копию задач, дисциплин и настроек. Она поможет восстановить данные, если Safari очистит данные сайта.</p><div class="backup-actions"><button class="primary-btn" id="export-data">Экспортировать копию</button><button class="secondary-btn" id="import-data">Восстановить копию</button><input type="file" id="backup-file" accept="application/json" hidden></div></div>
         <p class="storage-note">Данные хранятся на этом устройстве. Очистка истории и данных сайтов в Safari может удалить их. Экспортируй резервную копию периодически.</p>
@@ -89,6 +93,8 @@
       <button class="nav-item" data-page="session"><span class="nav-icon">▤</span><span>Сессия</span></button>
     </nav>
   </div>
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <script src="config.js"></script>
   <script src="app.js"></script>
 </body>
 </html>
