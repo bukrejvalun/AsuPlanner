@@ -1,4 +1,4 @@
-const ICS_URL = "https://asu.ru/timetable/students/16/2129441653?file=2129441653.ics";
+const ICS_URL = "/api/timetable";
 const $ = id => document.getElementById(id);
 const state = { events: [], selectedDate: dateKey(new Date()), tasks: load("asu-tasks", []), subjects: load("asu-subjects", []), known: load("asu-known", []), skipped: load("asu-skipped", {}) };
 let supabaseClient = null;
