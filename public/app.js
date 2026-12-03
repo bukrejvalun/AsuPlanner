@@ -156,10 +156,31 @@ function collectWeekDisciplines(){
     const key=normalizeDiscipline(e.title);
     if(key&&!seen.has(key))seen.set(key,title);
   });
-  const old=new Map(state.known.map(x=>[x.key,x]));
-  for(const [key,title] of seen){if(!old.has(key))state.known.push({key,title});}
-  // Список хранит только дисциплины, встречавшиеся в расписании текущей недели.
-  state.known=state.known.filter(x=>seen.has(x.key)||x.manual===true);
+
+  // Миграция: перечищаем старые «грязные» записи (время + аудитория в названии)
+  const migrated=new Map();
+  state.known.forEach(item=>{
+    const key=normalizeDiscipline(item.title);
+    const title=displayDiscipline(item.title);
+    if(!key)return;
+    if(!migrated.has(key))migrated.set(key,{key,title,manual:!!item.manual});
+    else if(item.manual)migrated.get(key).manual=true;
+  });
+  // Добавляем новые из расписания (старые не удаляем — только кнопка «Очистить»)
+  for(const [key,title] of seen){
+    if(!migrated.has(key))migrated.set(key,{key,title});
+  }
+  state.known=[...migrated.values()];
+
+  // Переносим отметки «не посещаю» на новые ключи
+  const newSkipped={};
+  Object.keys(state.skipped||{}).forEach(oldKey=>{
+    if(!state.skipped[oldKey])return;
+    const cleanKey=normalizeDiscipline(oldKey);
+    if(cleanKey)newSkipped[cleanKey]=true;
+  });
+  state.skipped=newSkipped;
+
   save();renderDisciplineSelectors();renderKnown();
 }
 function renderDisciplineSelectors(){
@@ -173,7 +194,7 @@ function renderDisciplineSelectors(){
 }
 function renderKnown(){
   const root=$("known-disciplines");if(!root)return;root.innerHTML="";$("known-counter").textContent=state.known.length;
-  if(!state.known.length){root.innerHTML='<div class="empty-state">Список пока пуст. Обнови расписание — дисциплины текущей недели появятся здесь.</div>';return}
+  if(!state.known.length){root.innerHTML='<div class="empty-state">Список пока пуст. Обнови расписание — дисциплины появятся здесь.</div>';return}
   state.known.slice().sort((a,b)=>a.title.localeCompare(b.title,"ru")).forEach(item=>{
     const row=document.createElement("label");row.className="known-row";
     const name=document.createElement("span");name.textContent=item.title;
@@ -287,8 +308,14 @@ $("subject-form").addEventListener("submit",e=>{
 $("import-ics-btn").addEventListener("click",()=>$("ics-file").click());
 $("ics-file").addEventListener("change",async e=>{
   const file=e.target.files[0];if(!file)return;
-  try{state.events=parseICS(await file.text());collectWeekDisciplines();renderSchedule();$("schedule-status").textContent="Расписание загружено из файла: "+file.name}
-  catch{$("schedule-status").textContent="Не удалось прочитать этот ICS-файл"}
+  try{
+    const raw=await file.text();
+    state.events=parseICS(raw);
+    try{localStorage.setItem("asu-ics-cache",JSON.stringify({raw,at:Date.now()}))}catch{}
+    collectWeekDisciplines();
+    renderSchedule();
+    $("schedule-status").textContent="Расписание загружено из файла: "+file.name+" (сохранено в кэш)";
+  }catch{$("schedule-status").textContent="Не удалось прочитать этот ICS-файл"}
 });
 $("settings-btn").addEventListener("click",()=>{renderKnown();showPage("settings")});
 $("clear-known-btn").addEventListener("click",()=>{if(confirm("Очистить список дисциплин и заново собрать его по расписанию текущей недели?"))refreshKnownList()});
