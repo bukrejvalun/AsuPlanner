@@ -134,8 +134,8 @@ function cleanDisciplineTitle(title){
   return (title||"")
     // убираем время в начале (11:20, 9:00, 13.20 и т.п.)
     .replace(/^\s*\d{1,2}[:.]\d{2}\s*/,"")
-    // убираем тип занятия
-    .replace(/\b(лекция|лек\.?|лабораторная работа|лабораторное занятие|лабораторная|лабораторное|лаба|лаб\.?|практическое занятие|практика|пр\.?\s*з\.?|пр\.з\.)\b/gi," ")
+    // убираем тип занятия (лаб. / пр.з. / лекция и т.д.)
+    .replace(/(?:^|\s)(?:лекция|лек\.?|лабораторная работа|лабораторное занятие|лабораторная|лабораторное|лаба|лаб\.?|практическое занятие|практика|пр\.?\s*з\.?|пр\.з\.)(?=\s|$)/gi," ")
     // убираем аудиторию в скобках и без: (225Л), 225Л, (327М)
     .replace(/\s*[\(\[]?\s*\d{2,4}\s*[А-ЯA-Zа-яa-z]?\s*[\)\]]?/g," ")
     .replace(/[()\[\]–—-]/g," ")
@@ -245,18 +245,23 @@ function loadCachedSchedule(){
   }catch{}
   return false;
 }
+function fetchWithTimeout(url, ms=4000){
+  const ctrl=new AbortController();
+  const t=setTimeout(()=>ctrl.abort(),ms);
+  return fetch(url,{cache:"no-store",signal:ctrl.signal}).finally(()=>clearTimeout(t));
+}
 async function refreshSchedule(){
   $("schedule-status").textContent="Обновляем расписание…";
   let raw=null,note="",fromCache=false;
-  // 1) напрямую с АГУ (с российского IP; сработает, если сайт разрешает CORS)
+  // 1) напрямую с АГУ (с российского IP; таймаут 4 сек)
   try{
-    const r=await fetch(ASU_URL,{cache:"no-store"});
+    const r=await fetchWithTimeout(ASU_URL,4000);
     if(r.ok){const t=await r.text();if(t.includes("BEGIN:VCALENDAR")){raw=t;try{localStorage.setItem("asu-ics-cache",JSON.stringify({raw,at:Date.now()}))}catch{}}}
   }catch{}
-  // 2) копия с Worker
+  // 2) копия с Worker (таймаут 4 сек)
   if(!raw){
     try{
-      const r=await fetch(ICS_URL,{cache:"no-store"});
+      const r=await fetchWithTimeout(ICS_URL,4000);
       if(r.ok){const t=await r.text();if(t.includes("BEGIN:VCALENDAR")){raw=t;note="Расписание с сервера (копия от "+new Date(Number(r.headers.get("X-Saved-At"))||Date.now()).toLocaleString("ru-RU")+").";try{localStorage.setItem("asu-ics-cache",JSON.stringify({raw,at:Date.now()}))}catch{}}}
     }catch{}
   }
