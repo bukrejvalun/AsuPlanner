@@ -130,16 +130,31 @@ function weekBounds(date=new Date()){
   const start=new Date(date);start.setHours(0,0,0,0);const day=(start.getDay()+6)%7;start.setDate(start.getDate()-day);
   const end=new Date(start);end.setDate(start.getDate()+7);return {start,end};
 }
-function normalizeDiscipline(title){
-  return (title||"").toLocaleLowerCase("ru-RU")
-    .replace(/\b(лекция|лек\.?|лабораторная работа|лабораторное занятие|лабораторная|лабораторное|лаба|лаб\.?|практическое занятие|практика)\b/gi," ")
-    .replace(/[()\[\]–—-]/g," ").replace(/\s+/g," ").trim();
+function cleanDisciplineTitle(title){
+  return (title||"")
+    // убираем время в начале (11:20, 9:00, 13.20 и т.п.)
+    .replace(/^\s*\d{1,2}[:.]\d{2}\s*/,"")
+    // убираем тип занятия
+    .replace(/\b(лекция|лек\.?|лабораторная работа|лабораторное занятие|лабораторная|лабораторное|лаба|лаб\.?|практическое занятие|практика|пр\.?\s*з\.?|пр\.з\.)\b/gi," ")
+    // убираем аудиторию в скобках и без: (225Л), 225Л, (327М)
+    .replace(/\s*[\(\[]?\s*\d{2,4}\s*[А-ЯA-Zа-яa-z]?\s*[\)\]]?/g," ")
+    .replace(/[()\[\]–—-]/g," ")
+    .replace(/\s+/g," ")
+    .trim();
 }
-function displayDiscipline(title){return (title||"").replace(/\s+/g," ").trim()}
+function normalizeDiscipline(title){
+  return cleanDisciplineTitle(title).toLocaleLowerCase("ru-RU");
+}
+function displayDiscipline(title){
+  const cleaned=cleanDisciplineTitle(title);
+  return cleaned || (title||"").replace(/\s+/g," ").trim();
+}
 function collectWeekDisciplines(){
   const {start,end}=weekBounds();const seen=new Map();
   state.events.filter(e=>e.start>=start&&e.start<end).forEach(e=>{
-    const title=displayDiscipline(e.title);const key=normalizeDiscipline(title);if(key&&!seen.has(key))seen.set(key,title);
+    const title=displayDiscipline(e.title);
+    const key=normalizeDiscipline(e.title);
+    if(key&&!seen.has(key))seen.set(key,title);
   });
   const old=new Map(state.known.map(x=>[x.key,x]));
   for(const [key,title] of seen){if(!old.has(key))state.known.push({key,title});}
