@@ -204,6 +204,13 @@ function renderKnown(){
   });
 }
 function refreshKnownList(){state.known=[];state.skipped={};collectWeekDisciplines();renderSchedule();}
+function lessonTypeLabel(title){
+  const t=(title||"").toLowerCase();
+  if(/\b(лаб|лабораторн)/.test(t))return "Лаб.";
+  if(/\b(пр\.?\s*з|практик)/.test(t))return "Пр.";
+  if(/\b(лек)/.test(t))return "Лек.";
+  return "";
+}
 function renderSchedule(){
   renderDateStrip();
   const d=new Date(state.selectedDate+"T00:00:00");
@@ -216,22 +223,37 @@ function renderSchedule(){
     const card=document.createElement("article");const skipped=!!state.skipped[normalizeDiscipline(e.title)];
     card.className="lesson-card"+(e.start<=new Date()&&(!e.end||e.end>new Date())?" current":"")+(skipped?" skipped":"");
     const teacher=teacherFrom(e.description);
-    const meta=[e.place,teacher].filter(Boolean).join(" · ");
+    const type=lessonTypeLabel(e.title);
+    const cleanTitle=displayDiscipline(e.title)||e.title||"Без названия";
+    const meta=[type,e.place,teacher].filter(Boolean).join(" · ");
     card.innerHTML=`<div class="lesson-time">${time(e.start)}<small>${time(e.end)||"—"}</small></div><div><div class="lesson-title"></div><div class="lesson-meta"></div></div>`;
-    card.querySelector(".lesson-title").textContent=e.title||"Без названия";
+    card.querySelector(".lesson-title").textContent=cleanTitle;
     card.querySelector(".lesson-meta").textContent=meta||"Кабинет и преподаватель не указаны";
     root.append(card);
   });
 }
+function loadCachedSchedule(){
+  try{
+    const c=JSON.parse(localStorage.getItem("asu-ics-cache")||"null");
+    if(c&&c.raw&&c.raw.includes("BEGIN:VCALENDAR")){
+      state.events=parseICS(c.raw);
+      collectWeekDisciplines();
+      renderSchedule();
+      $("schedule-status").textContent="Показана сохранённая копия от "+new Date(c.at).toLocaleString("ru-RU")+".";
+      return true;
+    }
+  }catch{}
+  return false;
+}
 async function refreshSchedule(){
   $("schedule-status").textContent="Обновляем расписание…";
-  let raw=null,note="";
-  // 1) напрямую с АГУ (с российского IP телефона; сработает, если сайт разрешает CORS)
+  let raw=null,note="",fromCache=false;
+  // 1) напрямую с АГУ (с российского IP; сработает, если сайт разрешает CORS)
   try{
     const r=await fetch(ASU_URL,{cache:"no-store"});
     if(r.ok){const t=await r.text();if(t.includes("BEGIN:VCALENDAR")){raw=t;try{localStorage.setItem("asu-ics-cache",JSON.stringify({raw,at:Date.now()}))}catch{}}}
   }catch{}
-  // 2) копия, которую телефон/ярлык отправил на сервер
+  // 2) копия с Worker
   if(!raw){
     try{
       const r=await fetch(ICS_URL,{cache:"no-store"});
@@ -240,17 +262,22 @@ async function refreshSchedule(){
   }
   // 3) последняя копия в браузере
   if(!raw){
-    try{const c=JSON.parse(localStorage.getItem("asu-ics-cache")||"null");if(c&&c.raw){raw=c.raw;note="Не удалось обновить расписание — показана копия от "+new Date(c.at).toLocaleString("ru-RU")+".";}}catch{}
+    try{const c=JSON.parse(localStorage.getItem("asu-ics-cache")||"null");if(c&&c.raw){raw=c.raw;fromCache=true;note="Не удалось обновить — показана копия от "+new Date(c.at).toLocaleString("ru-RU")+".";}}catch{}
   }
   if(raw){
     state.events=parseICS(raw);
     collectWeekDisciplines();
     renderSchedule();
     if(note)$("schedule-status").textContent=note;
+    else if(!fromCache)$("schedule-status").textContent="Расписание обновлено";
     return;
   }
-  $("schedule-status").textContent="Не удалось загрузить расписание: сайт АГУ недоступен. Загрузи ICS-файл вручную.";
-  if(!state.events.length)$("lessons").innerHTML='<div class="empty-state">Нажми «Загрузить .ics» и выбери файл расписания, скачанный с сайта АГУ.</div>';
+  if(!state.events.length){
+    $("schedule-status").textContent="Не удалось загрузить расписание. Загрузи ICS-файл вручную.";
+    $("lessons").innerHTML='<div class="empty-state">Нажми «Загрузить .ics» и выбери файл расписания, скачанный с сайта АГУ.</div>';
+  }else{
+    $("schedule-status").textContent="Не удалось обновить — оставлена предыдущая копия.";
+  }
 }
 function renderTasks(){
   const root=$("tasks-list");root.innerHTML="";
@@ -351,7 +378,10 @@ $("signup-btn").addEventListener("click",async()=>{
   if(data.session)await handleSignedIn(data.user);else setCloudStatus("Аккаунт создан. Проверь почту и подтверди регистрацию, затем войди.");
 });
 $("logout-btn").addEventListener("click",async()=>{if(supabaseClient)await supabaseClient.auth.signOut();});
-renderTasks();renderSubjects();renderDisciplineSelectors();renderKnown();renderSchedule();refreshSchedule();
+renderTasks();renderSubjects();renderDisciplineSelectors();renderKnown();
+// Сначала показываем сохранённую копию (работает и с VPN), потом пробуем обновить
+loadCachedSchedule();
+refreshSchedule();
 initCloud();
 
 if ("serviceWorker" in navigator && location.protocol.startsWith("http")) navigator.serviceWorker.register("./sw.js").catch(()=>{});
