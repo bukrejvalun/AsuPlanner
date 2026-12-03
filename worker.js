@@ -1,44 +1,32 @@
-const TIMETABLE_URL = "https://asu.ru/timetable/students/16/2129441653?file=2129441653.ics";
+// asu.ru блокирует зарубежные IP (в том числе Cloudflare), поэтому Worker сам АГУ не запрашивает.
+// Расписание скачивает устройство с российским IP (телефон/Команды iOS) и отправляет сюда POST-ом.
+// Worker хранит последнюю копию в KV и отдаёт её по GET.
+const KEY = "timetable.ics";
+const TEXT = { "Content-Type": "text/plain; charset=utf-8", "Cache-Control": "no-store" };
 
-async function getTimetable() {
-  try {
-    const upstream = await fetch(TIMETABLE_URL, {
-      method: "GET",
-      headers: { "Accept": "text/calendar,text/plain,*/*" }
-    });
-    if (!upstream.ok) {
-      return new Response(`Сайт АГУ вернул HTTP ${upstream.status}`, {
-        status: 502, headers: { "Content-Type": "text/plain; charset=utf-8", "Cache-Control": "no-store" }
-      });
-    }
-    const calendar = await upstream.text();
-    if (!calendar.includes("BEGIN:VCALENDAR")) {
-      return new Response("Сайт АГУ вернул ответ, который не является ICS-календарём", {
-        status: 502, headers: { "Content-Type": "text/plain; charset=utf-8", "Cache-Control": "no-store" }
-      });
-    }
-    return new Response(calendar, {
-      status: 200, headers: { "Content-Type": "text/calendar; charset=utf-8", "Cache-Control": "public, max-age=300" }
-    });
-  } catch (error) {
-    return new Response(`Не удалось получить расписание АГУ: ${error.message}`, {
-      status: 502, headers: { "Content-Type": "text/plain; charset=utf-8", "Cache-Control": "no-store" }
+async function handle(request, env) {
+  if (request.method === "POST" || request.method === "PUT") {
+    const token = request.headers.get("X-Push-Token") || new URL(request.url).searchParams.get("token");
+    if (!env.PUSH_TOKEN || token !== env.PUSH_TOKEN) return new Response("Forbidden", { status: 403, headers: TEXT });
+    const body = await request.text();
+    if (!body.includes("BEGIN:VCALENDAR")) return new Response("Это не ICS-календарь", { status: 400, headers: TEXT });
+    await env.TIMETABLE.put(KEY, body, { metadata: { savedAt: Date.now() } });
+    return new Response("OK", { status: 200, headers: TEXT });
+  }
+  if (request.method === "GET" || request.method === "HEAD") {
+    const { value, metadata } = await env.TIMETABLE.getWithMetadata(KEY);
+    if (!value) return new Response("Расписание ещё не загружено на сервер", { status: 404, headers: TEXT });
+    return new Response(request.method === "HEAD" ? null : value, {
+      status: 200,
+      headers: { "Content-Type": "text/calendar; charset=utf-8", "Cache-Control": "no-store", "X-Saved-At": String(metadata?.savedAt || "") }
     });
   }
+  return new Response("Method Not Allowed", { status: 405, headers: { ...TEXT, Allow: "GET, HEAD, POST, PUT" } });
 }
 
 export default {
   async fetch(request, env) {
-    const url = new URL(request.url);
-    if (url.pathname === "/api/timetable") {
-      if (request.method !== "GET" && request.method !== "HEAD") {
-        return new Response("Method Not Allowed", { status: 405, headers: { Allow: "GET, HEAD" } });
-      }
-      const response = await getTimetable();
-      return request.method === "HEAD"
-        ? new Response(null, { status: response.status, headers: response.headers })
-        : response;
-    }
+    if (new URL(request.url).pathname === "/api/timetable") return handle(request, env);
     return env.ASSETS.fetch(request);
   }
 };

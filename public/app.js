@@ -1,4 +1,5 @@
 const ICS_URL = "/api/timetable";
+const ASU_URL = "https://asu.ru/timetable/students/16/2129441653?file=2129441653.ics";
 const $ = id => document.getElementById(id);
 const state = { events: [], selectedDate: dateKey(new Date()), tasks: load("asu-tasks", []), subjects: load("asu-subjects", []), known: load("asu-known", []), skipped: load("asu-skipped", {}) };
 let supabaseClient = null;
@@ -188,18 +189,32 @@ function renderSchedule(){
 }
 async function refreshSchedule(){
   $("schedule-status").textContent="Обновляем расписание…";
+  let raw=null,note="";
+  // 1) напрямую с АГУ (с российского IP телефона; сработает, если сайт разрешает CORS)
   try{
-    const response=await fetch(ICS_URL,{cache:"no-store"});
-    if(!response.ok)throw new Error("HTTP "+response.status);
-    const raw=await response.text();
-    if(!raw.includes("BEGIN:VCALENDAR"))throw new Error("Ответ не похож на ICS-файл");
+    const r=await fetch(ASU_URL,{cache:"no-store"});
+    if(r.ok){const t=await r.text();if(t.includes("BEGIN:VCALENDAR")){raw=t;try{localStorage.setItem("asu-ics-cache",JSON.stringify({raw,at:Date.now()}))}catch{}}}
+  }catch{}
+  // 2) копия, которую телефон/ярлык отправил на сервер
+  if(!raw){
+    try{
+      const r=await fetch(ICS_URL,{cache:"no-store"});
+      if(r.ok){const t=await r.text();if(t.includes("BEGIN:VCALENDAR")){raw=t;note="Расписание с сервера (копия от "+new Date(Number(r.headers.get("X-Saved-At"))||Date.now()).toLocaleString("ru-RU")+").";try{localStorage.setItem("asu-ics-cache",JSON.stringify({raw,at:Date.now()}))}catch{}}}
+    }catch{}
+  }
+  // 3) последняя копия в браузере
+  if(!raw){
+    try{const c=JSON.parse(localStorage.getItem("asu-ics-cache")||"null");if(c&&c.raw){raw=c.raw;note="Не удалось обновить расписание — показана копия от "+new Date(c.at).toLocaleString("ru-RU")+".";}}catch{}
+  }
+  if(raw){
     state.events=parseICS(raw);
     collectWeekDisciplines();
     renderSchedule();
-  }catch(err){
-    $("schedule-status").textContent="Не удалось загрузить расписание автоматически. Возможно, источник запрещает запросы с сайта — загрузи ICS-файл вручную.";
-    if(!state.events.length)$("lessons").innerHTML='<div class="empty-state">Нажми «Загрузить .ics» и выбери файл расписания, скачанный с сайта АГУ.</div>';
+    if(note)$("schedule-status").textContent=note;
+    return;
   }
+  $("schedule-status").textContent="Не удалось загрузить расписание: сайт АГУ недоступен. Загрузи ICS-файл вручную.";
+  if(!state.events.length)$("lessons").innerHTML='<div class="empty-state">Нажми «Загрузить .ics» и выбери файл расписания, скачанный с сайта АГУ.</div>';
 }
 function renderTasks(){
   const root=$("tasks-list");root.innerHTML="";
