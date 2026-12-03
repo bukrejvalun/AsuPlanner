@@ -306,12 +306,26 @@ function renderTasks(){
   });
 }
 function renderSubjects(){
-  const root=$("subjects-list");root.innerHTML="";$("subject-counter").textContent=state.subjects.length;
+  const root=$("subjects-list");root.innerHTML="";
+  const remaining=state.subjects.filter(s=>s.status!=="Сдано").length;
+  $("subject-counter").textContent=remaining+" / "+state.subjects.length;
   if(!state.subjects.length){root.innerHTML='<div class="empty-state">Добавь дисциплины, чтобы собрать план подготовки к сессии.</div>';return}
-  state.subjects.forEach(subject=>{
-    const card=document.createElement("article");card.className="subject-card";
+  const sorted=[...state.subjects].sort((a,b)=>{
+    const aDone=a.status==="Сдано",bDone=b.status==="Сдано";
+    if(aDone!==bDone)return aDone?1:-1;
+    return (a.title||"").localeCompare(b.title||"","ru");
+  });
+  sorted.forEach(subject=>{
+    const done=subject.status==="Сдано";
+    const card=document.createElement("article");card.className="subject-card"+(done?" completed":"");
     const content=document.createElement("div");content.className="subject-content";
-    const tag=document.createElement("span");tag.className="tag"+(subject.type==="Экзамен"?" exam":"")+(subject.status==="Сдано"?" done":"");tag.textContent=subject.type+" · "+subject.status;
+    const tag=document.createElement("button");tag.type="button";tag.className="tag"+(subject.type==="Экзамен"?" exam":"")+(done?" done":"");
+    tag.textContent=subject.type+" · "+subject.status;
+    tag.title="Нажми, чтобы изменить статус";
+    tag.addEventListener("click",()=>{
+      subject.status=done?"Не сдано":"Сдано";
+      save();renderSubjects();
+    });
     const name=document.createElement("div");name.className="subject-name";name.textContent=subject.title;
     const req=document.createElement("div");req.className="subject-detail";req.textContent=subject.requirements||"Требования не указаны";
     content.append(tag,name,req);
