@@ -66,9 +66,19 @@ function setCloudStatus(message){const el=$("cloud-status");if(el)el.textContent
 async function initCloud(){
   const url=window.SUPABASE_URL;const key=window.SUPABASE_ANON_KEY;
   if(!window.supabase?.createClient||!url||!key||key.includes("ВСТАВЬТЕ_СЮДА")){setCloudStatus("Нужно указать Supabase publishable/anon key в config.js");return;}
-  supabaseClient=window.supabase.createClient(url,key);
+  setCloudStatus("Восстанавливаем сессию…");
+  supabaseClient=window.supabase.createClient(url,key,{
+    auth:{
+      persistSession:true,
+      autoRefreshToken:true,
+      detectSessionInUrl:true,
+      storage:window.localStorage,
+      storageKey:"asu-planner-auth"
+    }
+  });
   const {data:{session}}=await supabaseClient.auth.getSession();
   if(session)await handleSignedIn(session.user);
+  else setCloudStatus("Облачное хранилище не настроено — войди в аккаунт");
   supabaseClient.auth.onAuthStateChange((_event,session)=>{
     if(session)setTimeout(()=>handleSignedIn(session.user),0);
     else{currentUser=null;setCloudStatus("Вы вышли. Данные останутся на этом устройстве.");$("auth-form").classList.remove("hidden");$("logout-btn").classList.add("hidden");}
