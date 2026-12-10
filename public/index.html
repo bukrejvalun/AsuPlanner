@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <meta name="theme-color" content="#111318">
+  <meta name="theme-color" content="#0f1410">
   <meta name="description" content="Личное расписание, задачи и подготовка к сессии">
   <link rel="manifest" href="manifest.webmanifest">
   <link rel="icon" href="icon.svg" type="image/svg+xml">
@@ -17,11 +17,19 @@
         <div class="eyebrow">ЛИЧНЫЙ КАБИНЕТ</div>
         <h1 id="page-title">Расписание</h1>
       </div>
-      <div class="top-actions"><button class="icon-btn" id="settings-btn" aria-label="Настройки" title="Настройки">⚙</button><button class="icon-btn" id="refresh-btn" aria-label="Обновить расписание" title="Обновить расписание">↻</button></div>
+      <div class="top-actions">
+        <button class="icon-btn" id="settings-btn" aria-label="Настройки" title="Настройки">⚙</button>
+        <button class="icon-btn" id="refresh-btn" aria-label="Обновить расписание" title="Обновить расписание">↻</button>
+      </div>
     </header>
 
     <main>
       <section class="page active" id="schedule-page">
+        <div class="week-nav">
+          <button class="icon-btn" id="week-prev" aria-label="Предыдущая неделя">‹</button>
+          <div class="week-label" id="week-label">Неделя</div>
+          <button class="icon-btn" id="week-next" aria-label="Следующая неделя">›</button>
+        </div>
         <div class="date-strip" id="date-strip"></div>
         <div class="section-heading">
           <div><span class="eyebrow">ТВОЙ ДЕНЬ</span><h2 id="schedule-date-label">Загрузка…</h2></div>
@@ -37,33 +45,17 @@
       </section>
 
       <section class="page" id="tasks-page">
-        <form id="task-form" class="panel form-panel">
-          <label>Новая задача<input id="task-title" maxlength="100" placeholder="Например, сдать лабораторную" required></label>
-          <label>Дисциплина<select id="task-subject"><option value="">Без дисциплины</option></select></label>
-          <label class="check-row"><input type="checkbox" id="task-has-deadline"> Есть крайний срок</label>
-          <label id="deadline-wrap" class="hidden">Срок выполнения<input id="task-deadline" type="datetime-local"></label>
-          <button class="primary-btn" type="submit">＋ Добавить задачу</button>
-        </form>
         <div class="section-heading compact"><div><span class="eyebrow">СПИСОК</span><h2>Мои задачи</h2></div><span class="counter" id="task-counter">0</span></div>
         <div id="tasks-list" class="task-list"></div>
       </section>
 
       <section class="page" id="session-page">
-        <form id="subject-form" class="panel form-panel">
-          <label>Дисциплина<select id="subject-title" required><option value="">Выбери дисциплину</option></select></label>
-          <div class="form-grid">
-            <label>Тип<select id="subject-type"><option value="Зачёт">Зачёт</option><option value="Экзамен">Экзамен</option></select></label>
-            <label>Статус<select id="subject-status"><option value="Не сдано">Не сдано</option><option value="Сдано">Сдано</option></select></label>
-          </div>
-          <label>Требования на сдачу<textarea id="subject-requirements" rows="3" maxlength="500" placeholder="Лабораторные, курсовая, допуск…"></textarea></label>
-          <button class="primary-btn" type="submit">＋ Добавить дисциплину</button>
-        </form>
         <div class="section-heading compact"><div><span class="eyebrow">АТТЕСТАЦИЯ</span><h2>Мои дисциплины</h2></div><span class="counter" id="subject-counter">0</span></div>
         <div id="subjects-list" class="subject-list"></div>
       </section>
 
       <section class="page" id="settings-page">
-        <div class="section-heading compact"><div><span class="eyebrow">АВТОМАТИЧЕСКИЙ СПИСОК</span><h2>Дисциплины недели</h2></div><span class="counter" id="known-counter">0</span></div>
+        <div class="section-heading compact"><div><span class="eyebrow">АВТОМАТИЧЕСКИЙ СПИСОК</span><h2>Дисциплины</h2></div><span class="counter" id="known-counter">0</span></div>
         <div id="known-disciplines" class="known-list"></div>
         <form id="manual-discipline-form" class="manual-discipline-form">
           <input id="manual-discipline-name" maxlength="100" placeholder="Своя дисциплина" aria-label="Название дисциплины" required>
@@ -93,6 +85,19 @@
       <button class="nav-item" data-page="session"><span class="nav-icon">▤</span><span>Сессия</span></button>
     </nav>
   </div>
+
+  <button class="fab" id="fab-add" aria-label="Добавить">＋</button>
+
+  <div class="modal-backdrop" id="modal-backdrop">
+    <div class="modal" id="modal">
+      <div class="modal-header">
+        <h3 id="modal-title">Добавить</h3>
+        <button class="modal-close" id="modal-close" aria-label="Закрыть">×</button>
+      </div>
+      <div id="modal-body"></div>
+    </div>
+  </div>
+
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
   <script src="config.js"></script>
   <script src="app.js"></script>
