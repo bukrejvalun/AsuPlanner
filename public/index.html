@@ -33,7 +33,7 @@
         <div class="date-strip" id="date-strip"></div>
         <div class="section-heading">
           <div><span class="eyebrow">ТВОЙ ДЕНЬ</span><h2 id="schedule-date-label">Загрузка…</h2></div>
-          <span class="live-dot">● АГУ</span>
+          <span class="day-range hidden" id="day-range"></span>
         </div>
         <div id="schedule-status" class="status-line">Загружаем расписание…</div>
         <div id="lessons" class="lesson-list"></div>
@@ -45,11 +45,16 @@
       </section>
 
       <section class="page" id="tasks-page">
+        <div id="task-reminders" class="reminders-box hidden"></div>
         <div class="section-heading compact"><div><span class="eyebrow">СПИСОК</span><h2>Мои задачи</h2></div><span class="counter" id="task-counter">0</span></div>
         <div id="tasks-list" class="task-list"></div>
       </section>
 
       <section class="page" id="session-page">
+        <div class="progress-card" id="session-progress">
+          <div class="progress-top"><span>Прогресс сессии</span><strong id="session-progress-label">0 / 0</strong></div>
+          <div class="progress-bar"><div class="progress-fill" id="session-progress-fill"></div></div>
+        </div>
         <div class="section-heading compact"><div><span class="eyebrow">АТТЕСТАЦИЯ</span><h2>Мои дисциплины</h2></div><span class="counter" id="subject-counter">0</span></div>
         <div id="subjects-list" class="subject-list"></div>
       </section>
